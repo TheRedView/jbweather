@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e14">
+<title>WX // Weather</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{
+    --bg:#0b0e14;
+    --panel:#141925;
+    --panel2:#1c2330;
+    --border:#2a3240;
+    --text:#e7ecf3;
+    --muted:#8893a4;
+    --accent:#4aa8ff;
+    --warm:#ffb454;
+    --cold:#7fd1ff;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    overscroll-behavior:none;}
+  body{padding-bottom:70px;}
+  .topbar{
+    position:sticky;top:0;z-index:20;
+    background:var(--bg);
+    padding:14px 16px 10px;
+    display:flex;align-items:center;gap:10px;
+    border-bottom:1px solid var(--border);
+  }
+  .topbar input{
+    flex:1;background:var(--panel);border:1px solid var(--border);
+    color:var(--text);padding:10px 12px;border-radius:10px;font-size:15px;
+    outline:none;
+  }
+  .topbar button{
+    background:var(--panel2);border:1px solid var(--border);color:var(--text);
+    padding:10px 12px;border-radius:10px;font-size:14px;
+  }
+  .container{padding:16px;}
+  .now{
+    display:flex;flex-direction:column;align-items:center;
+    padding:24px 0 12px;
+  }
+  .now .loc{font-size:14px;color:var(--muted);margin-bottom:6px;text-align:center;}
+  .now .temp{font-size:64px;font-weight:600;line-height:1;}
+  .now .cond{font-size:16px;color:var(--muted);margin-top:6px;}
+  .now .extra{display:flex;gap:18px;margin-top:14px;font-size:13px;color:var(--muted);}
+  .section{
+    background:var(--panel);border:1px solid var(--border);
+    border-radius:14px;padding:14px;margin-bottom:14px;
+  }
+  .section h3{margin:0 0 10px;font-size:13px;color:var(--muted);
+    text-transform:uppercase;letter-spacing:0.06em;font-weight:600;}
+  .hourly{display:flex;overflow-x:auto;gap:14px;padding-bottom:4px;
+    -webkit-overflow-scrolling:touch;}
+  .hourly::-webkit-scrollbar{display:none;}
+  .hour{display:flex;flex-direction:column;align-items:center;min-width:48px;
+    font-size:13px;flex-shrink:0;}
+  .hour .h-time{color:var(--muted);font-size:11px;margin-bottom:6px;}
+  .hour .h-icon{font-size:22px;margin-bottom:6px;}
+  .hour .h-temp{font-weight:600;}
+  .hour .h-pop{color:var(--accent);font-size:11px;margin-top:4px;}
+  .daily-row{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:9px 0;border-bottom:1px solid var(--border);font-size:14px;
+  }
+  .daily-row:last-child{border-bottom:none;}
+  .daily-row .d-day{flex:1.2;color:var(--text);}
+  .daily-row .d-icon{flex:0.6;font-size:20px;text-align:center;}
+  .daily-row .d-pop{flex:0.7;color:var(--accent);font-size:12px;text-align:center;}
+  .daily-row .d-temps{flex:1;text-align:right;display:flex;justify-content:flex-end;
+    align-items:center;gap:8px;}
+  .d-temps .lo{color:var(--muted);}
+  .radar-wrap{
+    position:relative;width:100%;aspect-ratio:1/1;border-radius:10px;
+    overflow:hidden;background:#0a0d12;
+  }
+  .radar-wrap iframe{width:100%;height:100%;border:0;}
+  .radar-controls{display:flex;justify-content:space-between;align-items:center;
+    margin-top:8px;font-size:12px;color:var(--muted);}
+  .nav{
+    position:fixed;bottom:0;left:0;right:0;display:flex;
+    background:var(--panel);border-top:1px solid var(--border);
+    padding:8px 0 calc(8px + env(safe-area-inset-bottom));z-index:30;
+  }
+  .nav button{
+    flex:1;background:none;border:none;color:var(--muted);
+    display:flex;flex-direction:column;align-items:center;gap:3px;
+    font-size:11px;padding:4px;
+  }
+  .nav button.active{color:var(--accent);}
+  .nav .nav-icon{font-size:20px;}
+  .page{display:none;}
+  .page.active{display:block;}
+  .loading{text-align:center;color:var(--muted);padding:30px 0;font-size:14px;}
+  .err{color:#ff6b6b;text-align:center;padding:16px;font-size:13px;}
+  .badge-note{font-size:12px;color:var(--muted);line-height:1.5;}
+  .summary-list{font-size:12px;color:var(--muted);line-height:1.6;}
+  .toggle-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}
+  .toggle-row button{
+    background:var(--panel2);border:1px solid var(--border);color:var(--muted);
+    padding:6px 12px;border-radius:8px;font-size:12px;
+  }
+  .toggle-row button.on{color:var(--accent);border-color:var(--accent);}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <input id="locInput" placeholder="City name or lat,lon" />
+  <button id="goBtn">Go</button>
+  <button id="gpsBtn">📍</button>
+</div>
+
+<div class="container">
+
+  <!-- HOME PAGE -->
+  <div class="page active" id="page-home">
+    <div class="now" id="nowBlock">
+      <div class="loc" id="locName">Loading…</div>
+      <div class="temp" id="nowTemp">--°</div>
+      <div class="cond" id="nowCond">—</div>
+      <div class="extra">
+        <span id="nowFeels"></span>
+        <span id="nowWind"></span>
+        <span id="nowHumidity"></span>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>Hourly</h3>
+      <div class="hourly" id="hourlyRow"><div class="loading">Loading…</div></div>
+    </div>
+
+    <div class="section">
+      <h3>10-day forecast</h3>
+      <div id="dailyList"><div class="loading">Loading…</div></div>
+    </div>
+
+    <div class="section">
+      <h3>Notification badge</h3>
+      <div class="badge-note">
+        Add this app to your home screen (Chrome menu → "Add to Home screen").
+        While installed, the app icon can show a badge.
+        Tap "Refresh badge" below or open the app to update it with the current
+        temperature and condition. Badges update on open / refresh — Android
+        does not allow web apps to run a background service, so this isn't fully
+        automatic without a server push setup.
+      </div>
+      <div class="toggle-row">
+        <button id="badgeBtn">Refresh badge now</button>
+        <button id="unitBtn">°F / °C</button>
+      </div>
+      <div class="summary-list" id="badgeStatus" style="margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <!-- RADAR PAGE -->
+  <div class="page" id="page-radar">
+    <div class="section">
+      <h3>Radar</h3>
+      <div class="radar-wrap" id="radarWrap">
+        <div class="loading">Loading radar…</div>
+      </div>
+      <div class="radar-controls">
+        <span id="radarTime">--</span>
+        <div class="toggle-row" style="margin-top:0;">
+          <button id="radarPlay">▶ Play</button>
+          <button id="radarLayer">Precip</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="nav">
+  <button class="active" data-page="home">
+    <span class="nav-icon">🏠</span>Home
+  </button>
+  <button data-page="radar">
+    <span class="nav-icon">📡</span>Radar
+  </button>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
