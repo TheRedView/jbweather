@@ -112,14 +112,17 @@ function renderDaily(data){
   }
 }
 
-// ===== Radar (RainViewer tile API, no key) =====
+// ===== Radar (RainViewer tile API + Leaflet, no key) =====
 let radarFrames = [];
 let radarIdx = 0;
 let radarPlaying = false;
 let radarTimer = null;
 let radarLayerColor = 4; // color scheme for precip
+let radarMap = null;
+let radarTileLayer = null;
+let radarMarker = null;
 
-function radarTileUrl(frame){
+function radarTileUrlTemplate(frame){
   return `https://tilecache.rainviewer.com${frame.path}/256/{z}/{x}/{y}/${radarLayerColor}/1_1.png`;
 }
 
@@ -127,47 +130,63 @@ async function loadRadarFrames(){
   const res = await fetch("https://api.rainviewer.com/public/weather-maps.json");
   const data = await res.json();
   radarFrames = [...(data.radar.past || []), ...(data.radar.nowcast || [])];
-  radarIdx = radarFrames.length - (data.radar.nowcast ? data.radar.nowcast.length : 0) - 1;
-  if (radarIdx < 0) radarIdx = radarFrames.length - 1;
+  radarIdx = data.radar.past ? data.radar.past.length - 1 : radarFrames.length - 1;
+  if (radarIdx < 0) radarIdx = 0;
+}
+
+function initRadarMap(){
+  const wrap = document.getElementById("radarWrap");
+  if (radarMap) return; // already initialized
+  wrap.innerHTML = '<div id="radarMapEl" style="width:100%;height:100%;"></div>';
+
+  radarMap = L.map("radarMapEl", {
+    zoomControl: true,
+    attributionControl: true,
+  }).setView([current.lat, current.lon], 7);
+
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 12,
+    minZoom: 3,
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(radarMap);
+
+  radarMarker = L.circleMarker([current.lat, current.lon], {
+    radius: 7,
+    color: "#ff5050",
+    fillColor: "#ff5050",
+    fillOpacity: 0.9,
+    weight: 2
+  }).addTo(radarMap);
 }
 
 function renderRadar(){
-  const wrap = document.getElementById("radarWrap");
   if (!radarFrames.length){
+    const wrap = document.getElementById("radarWrap");
     wrap.innerHTML = '<div class="loading">Radar unavailable</div>';
     return;
   }
-  const frame = radarFrames[radarIdx];
-  const z = 6;
-  // compute tile x/y from lat/lon
-  const lat = current.lat, lon = current.lon;
-  const n = Math.pow(2, z);
-  const x = Math.floor((lon + 180) / 360 * n);
-  const latRad = lat * Math.PI / 180;
-  const y = Math.floor((1 - Math.log(Math.tan(latRad) + 1/Math.cos(latRad)) / Math.PI) / 2 * n);
+  initRadarMap();
 
-  // Build a Leaflet-free simple tile mosaic using an OSM base + radar overlay via iframe-free <img> grid
-  // Simpler: use embedded map via OpenStreetMap static tile + radar tile stacked, 3x3 grid centered on tile
-  const size = 3; // 3x3 grid
-  const half = Math.floor(size/2);
-  let html = `<div style="position:relative;width:100%;height:100%;display:grid;grid-template-columns:repeat(${size},1fr);grid-template-rows:repeat(${size},1fr);">`;
-  for (let dy=-half; dy<=half; dy++){
-    for (let dx=-half; dx<=half; dx++){
-      const tx = x+dx, ty = y+dy;
-      const base = `https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`;
-      const radar = radarTileUrl(frame).replace("{z}",z).replace("{x}",tx).replace("{y}",ty);
-      html += `<div style="position:relative;overflow:hidden;">
-        <img src="${base}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(0.6) saturate(0.7);" />
-        <img src="${radar}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.85;" />
-      </div>`;
-    }
+  // Re-center map on current location (handles location changes / first load timing)
+  radarMap.setView([current.lat, current.lon], radarMap.getZoom() || 7);
+  radarMarker.setLatLng([current.lat, current.lon]);
+
+  const frame = radarFrames[radarIdx];
+  const url = radarTileUrlTemplate(frame);
+
+  if (radarTileLayer){
+    radarMap.removeLayer(radarTileLayer);
   }
-  html += `<div style="position:absolute;top:50%;left:50%;width:8px;height:8px;background:#ff5050;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 2px rgba(255,80,80,0.4);"></div>`;
-  html += `</div>`;
-  wrap.innerHTML = html;
+  radarTileLayer = L.tileLayer(url, {
+    maxZoom: 12,
+    minZoom: 3,
+    opacity: 0.75
+  }).addTo(radarMap);
+
+  // give the map a moment to size correctly when switching tabs
+  setTimeout(()=> radarMap.invalidateSize(), 50);
 
   const t = new Date(frame.time * 1000);
-  const label = (radarIdx < radarFrames.length - 1 - (radarFrames.length - radarFrames.findIndex(f=>f.time*1000 > Date.now())) ) ? "" : "";
   document.getElementById("radarTime").textContent =
     t.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) +
     (frame.time*1000 > Date.now() ? " (forecast)" : "");
